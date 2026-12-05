@@ -39,7 +39,7 @@ class RoutesAndFilesTest {
         Files.write(root.resolve("large.bin"), large);
 
         Router router = BuiltinHandlers.register(new Router()).fallback(new StaticFileHandler(root));
-        server = mode.create(ServerConfig.defaults().withPort(0), router);
+        server = mode.create(ServerConfig.defaults().withPort(0), router, AccessLog.off());
         server.start();
         return server.port();
     }

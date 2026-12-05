@@ -5,7 +5,6 @@ import dev.franklyn.httpserver.http.HttpStatus;
 import dev.franklyn.httpserver.http.ParseException;
 import dev.franklyn.httpserver.http.RequestParser;
 import java.io.IOException;
-import java.io.InputStream;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.nio.ByteBuffer;
@@ -21,6 +20,9 @@ final class PoolConnection implements Runnable {
     private final RequestParser parser = new RequestParser();
     private final byte[] chunk = new byte[8192];
     private boolean timedOut;
+    // Shared with the thread calling stop(); guarded by "this".
+    private boolean idle = true;
+    private boolean stopping;
 
     PoolConnection(Socket socket, ServerConfig config, RequestProcessor processor) {
         this.socket = socket;
@@ -38,6 +40,49 @@ final class PoolConnection implements Runnable {
         }
     }
 
+    /** Answers with an error without reading a request, then closes. */
+    void refuse(HttpStatus status) {
+        try (socket) {
+            reject(status);
+        } catch (IOException e) {
+            // Best effort.
+        }
+    }
+
+    /** Closes now if waiting between requests, otherwise after the current request. */
+    synchronized void stop() {
+        stopping = true;
+        if (idle) {
+            try {
+                socket.shutdownInput();
+            } catch (IOException e) {
+                // Already closed.
+            }
+        }
+    }
+
+    void abort() {
+        try {
+            socket.close();
+        } catch (IOException e) {
+            // Already closed.
+        }
+    }
+
+    private synchronized boolean isStopping() {
+        return stopping;
+    }
+
+    /** Records whether we are about to wait between requests; false if we should quit instead. */
+    private synchronized boolean beginWait(boolean betweenRequests) {
+        idle = betweenRequests;
+        return !(stopping && betweenRequests);
+    }
+
+    private synchronized void endWait() {
+        idle = false;
+    }
+
     private void serve() throws IOException {
         long requestStart = 0;
         while (true) {
@@ -49,7 +94,7 @@ final class PoolConnection implements Runnable {
                 return;
             }
             if (request.isPresent()) {
-                if (!send(processor.process(request.get()))) {
+                if (!send(processor.process(request.get(), this::isStopping))) {
                     return;
                 }
                 requestStart = 0;
@@ -59,11 +104,16 @@ final class PoolConnection implements Runnable {
             if (partial && requestStart == 0) {
                 requestStart = System.nanoTime();
             }
+            if (!beginWait(!partial)) {
+                return;
+            }
             // SO_TIMEOUT limits one read; a deadline also stops a client that trickles bytes.
             long timeout = partial
                     ? config.readTimeout().toMillis() - (System.nanoTime() - requestStart) / 1_000_000
                     : config.idleTimeout().toMillis();
-            if (!receive(timeout)) {
+            boolean received = receive(timeout);
+            endWait();
+            if (!received) {
                 if (partial && timedOut) {
                     reject(HttpStatus.REQUEST_TIMEOUT);
                 }
@@ -80,8 +130,7 @@ final class PoolConnection implements Runnable {
         }
         socket.setSoTimeout((int) timeoutMillis);
         try {
-            InputStream in = socket.getInputStream();
-            int read = in.read(chunk);
+            int read = socket.getInputStream().read(chunk);
             if (read < 0) {
                 return false;
             }

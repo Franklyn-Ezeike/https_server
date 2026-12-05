@@ -6,7 +6,7 @@ import dev.franklyn.httpserver.routing.Handler;
 public enum Mode {
     POOL;
 
-    public Server create(ServerConfig config, Handler handler) {
-        return new PoolServer(config, handler);
+    public Server create(ServerConfig config, Handler handler, AccessLog log) {
+        return new PoolServer(config, handler, log);
     }
 }

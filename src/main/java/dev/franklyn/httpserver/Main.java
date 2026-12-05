@@ -3,6 +3,7 @@ package dev.franklyn.httpserver;
 import dev.franklyn.httpserver.handlers.BuiltinHandlers;
 import dev.franklyn.httpserver.handlers.StaticFileHandler;
 import dev.franklyn.httpserver.routing.Router;
+import dev.franklyn.httpserver.server.AccessLog;
 import dev.franklyn.httpserver.server.Server;
 import java.io.IOException;
 
@@ -24,8 +25,11 @@ public final class Main {
         if (options.root().isPresent()) {
             router.fallback(new StaticFileHandler(options.root().get()));
         }
-        Server server = options.mode().create(options.config(), router);
+        AccessLog log = options.accessLog() ? AccessLog.to(System.out) : AccessLog.off();
+        Server server = options.mode().create(options.config(), router, log);
         server.start();
+        // Runs on Ctrl-C or SIGTERM.
+        Runtime.getRuntime().addShutdownHook(new Thread(server::stop, "http-shutdown"));
         System.out.println("listening on port " + server.port() + " mode=" + options.mode());
     }
 }

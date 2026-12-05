@@ -30,7 +30,7 @@ class ConnectionTest {
                 throw new IllegalStateException("boom");
             }
             return HttpResponse.status(HttpStatus.OK).body(request.path().getBytes()).build();
-        });
+        }, AccessLog.off());
         server.start();
         return server.port();
     }

@@ -94,3 +94,26 @@ root can still point outside it, so the resolved *real* path must start with the
    `/srv/root`; `Path.startsWith` compares whole components.
 3. *What breaks if a HEAD response includes a body on a kept-alive connection?* The client reads those
    bytes as the start of the next response.
+
+## Phase 5: Robustness
+
+**What was built.** Graceful shutdown with a shutdown hook, one log line per response, and a
+connection limit answered with 503.
+
+**Key concepts.**
+- *Graceful shutdown:* stop accepting, let started requests finish, then force the rest after a
+  deadline so shutdown always ends.
+- *Shutdown hook:* code the JVM runs on Ctrl-C or SIGTERM (not on `kill -9`).
+- *Load shedding:* refusing quickly with 503 is better than letting work queue without limit.
+- *Structured logs:* `key=value` pairs can be searched and parsed by tools.
+
+**Trickiest edge case.** A worker blocked in `read()` cannot check a flag. For idle connections,
+`stop()` calls `shutdownInput()`, which makes the read return end-of-stream. It must not do that to a
+half-received request, so the "idle" and "stopping" flags are read and written under one lock. The
+accept thread is joined first, so no connection can appear after the others were told to stop.
+
+**Interview questions.**
+1. *Why is `shutdownNow()` alone not enough?* Interrupts do not unblock socket reads on platform
+   threads, and it would abandon in-flight requests.
+2. *Why is the 503 written off the accept thread?* A slow client could stall all further accepts.
+3. *What does the shutdown grace period trade off?* Finishing work against how long a deploy waits.

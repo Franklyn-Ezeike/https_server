@@ -1,5 +1,6 @@
 package dev.franklyn.httpserver.server;
 
+import dev.franklyn.httpserver.http.HttpStatus;
 import dev.franklyn.httpserver.routing.Handler;
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -9,7 +10,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
 
 /** Blocking I/O: one accept thread and a fixed pool, one worker per open connection. */
 public final class PoolServer implements Server {
@@ -17,13 +18,15 @@ public final class PoolServer implements Server {
 
     private final ServerConfig config;
     private final RequestProcessor processor;
-    private final Set<Socket> open = ConcurrentHashMap.newKeySet();
+    /** Admitted connections, both running and queued for a worker. */
+    private final Set<PoolConnection> connections = ConcurrentHashMap.newKeySet();
     private ServerSocket serverSocket;
     private ExecutorService workers;
+    private Thread acceptor;
 
-    public PoolServer(ServerConfig config, Handler handler) {
+    public PoolServer(ServerConfig config, Handler handler, AccessLog log) {
         this.config = config;
-        this.processor = new RequestProcessor(handler);
+        this.processor = new RequestProcessor(handler, log);
     }
 
     @Override
@@ -32,14 +35,35 @@ public final class PoolServer implements Server {
         serverSocket.setReuseAddress(true);
         serverSocket.bind(new InetSocketAddress(config.port()), BACKLOG);
         workers = Executors.newFixedThreadPool(config.threads());
-        new Thread(this::acceptLoop, "http-accept").start();
+        acceptor = new Thread(this::acceptLoop, "http-accept");
+        acceptor.start();
     }
 
+    /** Stops accepting, lets in-flight requests finish, then forces the rest closed. */
     @Override
-    public void stop() {
-        closeQuietly(serverSocket);
-        workers.shutdownNow();
-        open.forEach(PoolServer::closeQuietly);
+    public synchronized void stop() {
+        if (workers.isShutdown()) {
+            return;
+        }
+        try {
+            serverSocket.close();
+        } catch (IOException e) {
+            System.err.println("closing listener failed: " + e);
+        }
+        try {
+            // Once the acceptor has exited, no connection can be added behind our back.
+            acceptor.join();
+            connections.forEach(PoolConnection::stop);
+            workers.shutdown();
+            if (!workers.awaitTermination(config.shutdownGrace().toMillis(), TimeUnit.MILLISECONDS)) {
+                connections.forEach(PoolConnection::abort);
+                workers.shutdownNow();
+            }
+        } catch (InterruptedException e) {
+            connections.forEach(PoolConnection::abort);
+            workers.shutdownNow();
+            Thread.currentThread().interrupt();
+        }
     }
 
     @Override
@@ -61,20 +85,20 @@ public final class PoolServer implements Server {
     }
 
     private void dispatch(Socket socket) {
-        open.add(socket);
         PoolConnection connection = new PoolConnection(socket, config, processor);
-        try {
-            workers.execute(() -> {
-                try {
-                    connection.run();
-                } finally {
-                    open.remove(socket);
-                }
-            });
-        } catch (RejectedExecutionException e) {
-            open.remove(socket);
-            closeQuietly(socket);
+        if (connections.size() >= config.maxConnections()) {
+            // All workers may be busy, and the acceptor must not block.
+            Thread.ofVirtual().start(() -> connection.refuse(HttpStatus.SERVICE_UNAVAILABLE));
+            return;
         }
+        connections.add(connection);
+        workers.execute(() -> {
+            try {
+                connection.run();
+            } finally {
+                connections.remove(connection);
+            }
+        });
     }
 
     /** Avoids a busy loop when accept keeps failing, e.g. out of file descriptors. */
@@ -83,14 +107,6 @@ public final class PoolServer implements Server {
             Thread.sleep(100);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-        }
-    }
-
-    private static void closeQuietly(AutoCloseable resource) {
-        try {
-            resource.close();
-        } catch (Exception e) {
-            // Closing is best effort.
         }
     }
 }

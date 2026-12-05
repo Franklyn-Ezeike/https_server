@@ -7,14 +7,16 @@ import java.util.Locale;
 import java.util.Optional;
 
 /** Parsed command line. */
-record CliOptions(Mode mode, ServerConfig config, Optional<Path> root) {
-    static final String USAGE = "usage: [--port=N] [--mode=pool] [--threads=N] [--root=DIR]";
+record CliOptions(Mode mode, ServerConfig config, Optional<Path> root, boolean accessLog) {
+    static final String USAGE = "usage: [--port=N] [--mode=pool] [--threads=N] [--root=DIR]"
+            + " [--max-connections=N] [--access-log=on|off]";
 
     /** Accepts both {@code --name=value} and {@code --name value}. */
     static CliOptions parse(String... args) {
         Mode mode = Mode.POOL;
         ServerConfig config = ServerConfig.defaults();
         Optional<Path> root = Optional.empty();
+        boolean accessLog = true;
         for (int i = 0; i < args.length; i++) {
             String name = args[i];
             String value;
@@ -32,10 +34,20 @@ record CliOptions(Mode mode, ServerConfig config, Optional<Path> root) {
                 case "--threads" -> config = config.withThreads(number(name, value, 1, 10_000));
                 case "--mode" -> mode = Mode.valueOf(value.toUpperCase(Locale.ROOT));
                 case "--root" -> root = Optional.of(Path.of(value));
+                case "--max-connections" ->
+                        config = config.withMaxConnections(number(name, value, 1, 1_000_000));
+                case "--access-log" -> accessLog = onOrOff(name, value);
                 default -> throw new IllegalArgumentException("unknown option " + name);
             }
         }
-        return new CliOptions(mode, config, root);
+        return new CliOptions(mode, config, root, accessLog);
+    }
+
+    private static boolean onOrOff(String name, String value) {
+        if (!value.equals("on") && !value.equals("off")) {
+            throw new IllegalArgumentException(name + " must be on or off");
+        }
+        return value.equals("on");
     }
 
     private static int number(String name, String value, int min, int max) {
