@@ -1,0 +1,14 @@
+Running 10s test @ http://127.0.0.1:18080/bench.txt
+  4 threads and 100 connections
+  Thread Stats   Avg      Stdev     Max   +/- Stdev
+    Latency     4.04ms    8.86ms 111.29ms   91.93%
+    Req/Sec    13.06k     7.58k   37.10k    68.65%
+  Latency Distribution
+     50%    1.20ms
+     75%    2.77ms
+     90%   10.10ms
+     99%   46.20ms
+  513512 requests in 10.08s, 4.95GB read
+Requests/sec:  50954.77
+Transfer/sec:    503.44MB
+RESULT rps=50955 p50_ms=1.20 p99_ms=46.20 socket_errors=0 non2xx=0

@@ -1,0 +1,6 @@
+date: 2026-12-05T04:17Z
+os: Darwin 25.6.0 arm64
+cpus: 10
+java version "25.0.1" 2025-10-21 LTS
+duration per run: 10s, pool threads: 200, wrk threads: 4, access log off
+listen backlog limit: 128

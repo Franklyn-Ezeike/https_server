@@ -1,0 +1,14 @@
+Running 10s test @ http://127.0.0.1:18080/health
+  4 threads and 100 connections
+  Thread Stats   Avg      Stdev     Max   +/- Stdev
+    Latency   717.82us  190.99us   8.37ms   93.32%
+    Req/Sec    34.92k     4.01k   40.39k    65.59%
+  Latency Distribution
+     50%  691.00us
+     75%  722.00us
+     90%  823.00us
+     99%    1.46ms
+  1403792 requests in 10.10s, 164.67MB read
+Requests/sec: 138987.99
+Transfer/sec:     16.30MB
+RESULT rps=138988 p50_ms=0.69 p99_ms=1.46 socket_errors=0 non2xx=0

@@ -144,3 +144,25 @@ selector will not report bytes that were already read.
    extra work, and one event loop uses only one core.
 3. *How are timeouts done without `SO_TIMEOUT`?* Each connection stores a deadline and the loop wakes
    periodically to check them.
+
+## Phase 7: Benchmarks
+
+**What was built.** `bench/run.sh` drives both modes with `wrk` and saves raw output and a summary;
+`bench/count_served.py` counts how many connections actually get answered.
+
+**Key concepts.**
+- *Throughput* is requests per second; *latency* is time per request. *p50* is the median and *p99*
+  the value 99% of requests beat, which shows the slow tail that an average hides.
+- *Warm-up:* the JVM compiles hot code while running, so the first seconds are not representative.
+- A benchmark measures the whole machine, including the load generator and anything else running.
+
+**Trickiest edge case.** With 200 workers and 1000 connections, pool mode answered only 200
+connections, yet wrk showed no errors and low latency: requests that never finish are not in the
+latency figures. Separately, a background process using several cores distorted a first run badly.
+
+**Interview questions.**
+1. *Why report p99 and not only the average?* The average hides rare slow requests that users notice.
+2. *What is survivorship bias in a latency report?* Only completed requests are measured, so starved
+   ones do not make the numbers worse.
+3. *How could the pool model serve more keep-alive connections?* Park idle connections on a selector
+   and use a worker only when data arrives, or use Java 21 virtual threads.
