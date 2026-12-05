@@ -126,3 +126,4 @@ Environment: Apple Silicon, 10 cores, macOS (Darwin 25.6.0), JDK 25.0.1 (code co
 ## Learning notes
 
 [docs/LEARNING.md](docs/LEARNING.md) explains each build phase, with interview questions.
+# https_server
