@@ -72,3 +72,25 @@ timeout expires.
    queue until a worker is free.
 2. *Why not one new thread per connection?* Unbounded threads mean unbounded memory and scheduling cost.
 3. *How does the server know where one response ends on a kept-alive connection?* From `Content-Length`.
+
+## Phase 4: Routing and static files
+
+**What was built.** A `Router` mapping method and path to a `Handler`, the `/health` and `/echo`
+routes, and a `StaticFileHandler`.
+
+**Key concepts.**
+- *404 versus 405:* 404 means nothing lives at this path; 405 means something does, but not for this
+  method, and the `Allow` header lists what works.
+- *HEAD* is GET without the body. `Content-Length` still describes the body that would have been sent.
+- *Handler* is a functional interface, so a route can be a lambda.
+
+**Trickiest edge case: path traversal.** `/%2e%2e/secret.txt` contains no literal `..`. The handler
+percent-decodes first and checks second, also treating `\` as a separator. A symbolic link inside the
+root can still point outside it, so the resolved *real* path must start with the root.
+
+**Interview questions.**
+1. *Why decode before validating?* Validating the encoded form misses disguised input.
+2. *Why compare `Path`s rather than strings with `startsWith`?* As strings, `/srv/rootx` starts with
+   `/srv/root`; `Path.startsWith` compares whole components.
+3. *What breaks if a HEAD response includes a body on a kept-alive connection?* The client reads those
+   bytes as the start of the next response.
