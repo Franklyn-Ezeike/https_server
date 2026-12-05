@@ -46,3 +46,29 @@ complete, so a client cannot make the server buffer forever. Conflicting `Conten
    Bytes after the first request stay buffered and the next `poll()` returns them.
 3. *Why reject a header value containing CR or LF in responses?* Otherwise attacker-controlled text
    could add headers or a whole fake response (response splitting).
+
+## Phase 3: Thread pool, keep-alive and timeouts
+
+**What was built.** `PoolServer` accepts connections on one thread and hands each to a fixed pool of
+workers. A worker serves many requests on the same connection until the client asks to close or a
+timeout expires.
+
+**Key concepts.**
+- *Thread pool:* a fixed number of threads reuse themselves for many tasks, bounding memory use.
+- *Keep-alive:* HTTP/1.1 reuses the TCP connection by default, avoiding a new handshake per request.
+- *Two timeouts:* the idle timeout covers waiting for the next request (close quietly); the read
+  timeout covers a request that has started but not finished (answer 408).
+- The cost of this model: a worker is occupied for as long as its connection is open, even if idle.
+
+**Trickiest edge cases.**
+1. `SO_TIMEOUT` restarts on every `read()`, so a client sending one byte every few seconds would never
+   time out. The worker instead gives each read only the time left before the request's deadline.
+2. Closing a socket that still has unread input makes TCP send a *reset*, which can throw away the
+   error response before the client sees it (typical with 413). The server half-closes its output and
+   discards input briefly first (*lingering close*).
+
+**Interview questions.**
+1. *What happens when all workers are busy?* New connections are accepted and wait in the executor's
+   queue until a worker is free.
+2. *Why not one new thread per connection?* Unbounded threads mean unbounded memory and scheduling cost.
+3. *How does the server know where one response ends on a kept-alive connection?* From `Content-Length`.
