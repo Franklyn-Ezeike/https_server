@@ -14,11 +14,11 @@ import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodyHandlers;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Random;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 
 class RoutesAndFilesTest {
@@ -131,20 +131,19 @@ class RoutesAndFilesTest {
 
     // Raw sockets, because HttpClient may normalise ".." before sending.
     @ParameterizedTest
-    @CsvSource({
-        "POOL, /../secret.txt",
-        "POOL, /%2e%2e/secret.txt",
-        "POOL, /..%2fsecret.txt",
-        "POOL, /a/..%5c..%5csecret.txt",
-        "POOL, /link.txt",
-    })
-    void blocksPathTraversalWith403(Mode mode, String path) throws Exception {
-        try (RawClient client = new RawClient(start(mode))) {
-            client.send("GET " + path + " HTTP/1.1\r\nHost: h\r\n\r\n");
+    @EnumSource(Mode.class)
+    void blocksPathTraversalWith403(Mode mode) throws Exception {
+        List<String> attacks = List.of("/../secret.txt", "/%2e%2e/secret.txt", "/..%2fsecret.txt",
+                "/a/..%5c..%5csecret.txt", "/link.txt");
+        int port = start(mode);
+        for (String path : attacks) {
+            try (RawClient client = new RawClient(port)) {
+                client.send("GET " + path + " HTTP/1.1\r\nHost: h\r\n\r\n");
 
-            var response = client.read();
-            assertThat(response.status()).isEqualTo(403);
-            assertThat(response.body()).doesNotContain("secret");
+                var response = client.read();
+                assertThat(response.status()).as(path).isEqualTo(403);
+                assertThat(response.body()).doesNotContain("secret");
+            }
         }
     }
 }

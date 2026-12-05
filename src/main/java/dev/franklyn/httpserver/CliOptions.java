@@ -8,7 +8,7 @@ import java.util.Optional;
 
 /** Parsed command line. */
 record CliOptions(Mode mode, ServerConfig config, Optional<Path> root, boolean accessLog) {
-    static final String USAGE = "usage: [--port=N] [--mode=pool] [--threads=N] [--root=DIR]"
+    static final String USAGE = "usage: [--port=N] [--mode=pool|nio] [--threads=N] [--root=DIR]"
             + " [--max-connections=N] [--access-log=on|off]";
 
     /** Accepts both {@code --name=value} and {@code --name value}. */

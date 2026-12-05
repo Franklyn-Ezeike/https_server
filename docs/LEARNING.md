@@ -117,3 +117,30 @@ accept thread is joined first, so no connection can appear after the others were
    threads, and it would abandon in-flight requests.
 2. *Why is the 503 written off the accept thread?* A slow client could stall all further accepts.
 3. *What does the shutdown grace period trade off?* Finishing work against how long a deploy waits.
+
+## Phase 6: NIO server
+
+**What was built.** `NioServer`, where one thread serves every connection using a `Selector`.
+`NioConnection` holds each connection's parser, unsent bytes and deadline.
+
+**Key concepts.**
+- *Non-blocking channels:* `read` and `write` do what they can now and return, possibly moving 0 bytes.
+- *Selector:* the thread sleeps until some channel is ready, then handles only those.
+- *Interest ops:* what you ask to be told about. A socket is almost always writable, so leaving
+  `OP_WRITE` on would spin the CPU; it is set only while bytes are unsent.
+- *Backpressure:* while a reply is unsent, reading is paused, so a client that never reads cannot make
+  the server pile up replies.
+- *Never block the loop:* one slow handler stalls everyone.
+
+**Trickiest edge case.** A 16 MB response is accepted by the socket in pieces. The `ByteBuffer`'s
+position records how far we got; the next `OP_WRITE` continues from there. When it finally drains, the
+connection must also check the parser for pipelined requests that arrived earlier, because the
+selector will not report bytes that were already read.
+
+**Interview questions.**
+1. *When would you prefer NIO to a thread pool?* Many mostly idle connections, where a thread each
+   would be wasteful.
+2. *Why is NIO not automatically faster?* With few busy connections the blocking model does little
+   extra work, and one event loop uses only one core.
+3. *How are timeouts done without `SO_TIMEOUT`?* Each connection stores a deadline and the loop wakes
+   periodically to check them.
