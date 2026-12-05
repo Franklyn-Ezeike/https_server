@@ -19,3 +19,30 @@ One section per build phase, written for a 2nd-year CS student who knows Java fu
 1. *What does `--release` do that `-source`/`-target` do not?* It also restricts the standard library to that version's API.
 2. *Why are test dependencies given `test` scope?* So they are not shipped with, or visible to, production code.
 3. *What is the benefit of CI on a small solo project?* A reproducible build and a record that each commit passed.
+
+## Phase 2: Request parser and single-threaded server
+
+**What was built.** `RequestParser` turns raw bytes into `HttpRequest` objects, `HttpResponse` turns
+responses back into bytes, and a server handles one connection at a time.
+
+**Key concepts.**
+- *TCP is a byte stream, not a message stream.* One `read()` may return half a header line, or two
+  whole requests. The parser therefore keeps a buffer and answers "is a full request here yet?".
+- An HTTP request is a request line, header lines, a blank line, then `Content-Length` bytes of body.
+  Every line ends in CRLF.
+- `Content-Length` counts *bytes*. `"é"` is one Java `char` but two UTF-8 bytes, so the body is kept as `byte[]`.
+
+**Trickiest edge case.** Searching for the blank line after each chunk would rescan old bytes every
+time, which is quadratic if a client sends one byte at a time. The parser remembers how far it has
+scanned (`scanned`) and resumes there. The same loop enforces the 8 KB limit *before* the head is
+complete, so a client cannot make the server buffer forever. Conflicting `Content-Length` headers and
+`Transfer-Encoding` are rejected, because two programs disagreeing about where a request ends allows
+*request smuggling*.
+
+**Interview questions.**
+1. *Why can't you assume one `read()` returns one request?* TCP preserves byte order, not message
+   boundaries; data can be split or merged anywhere.
+2. *What is pipelining and how is it supported?* A client sends several requests without waiting.
+   Bytes after the first request stay buffered and the next `poll()` returns them.
+3. *Why reject a header value containing CR or LF in responses?* Otherwise attacker-controlled text
+   could add headers or a whole fake response (response splitting).
