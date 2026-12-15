@@ -122,8 +122,4 @@ Environment: Apple Silicon, 10 cores, macOS (Darwin 25.6.0), JDK 25.0.1 (code co
 - NIO handlers, including file reads, run on the event loop
 - Pool mode: one worker per open connection, and no timeout on a blocked write (only shutdown ends it)
 - Connections being refused with 503 are not themselves capped
-
-## Learning notes
-
-[docs/LEARNING.md](docs/LEARNING.md) explains each build phase, with interview questions.
 # https_server
